@@ -218,3 +218,23 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# Vivado
+.Xil/
+*.jou
+*.log
+*.cache/
+*.runs/
+*.sim/
+*.gen/
+*.hw/
+*.ip_user_files/
+# Verilator / cocotb
+obj_dir/
+sim_build/
+results.xml
+*.vcd
+*.fst
+# LibreLane
+asic/runs/
+
+data/
