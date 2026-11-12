@@ -1,0 +1,40 @@
+Packaging verification, 2026-11-12
+Icarus Verilog 11; behavioral simulation, synthetic data.
+
+tb_max30102_id
+PASS 1: LED=8015, START=2, STOP=1
+PASS 2: LED=4000, START=1, STOP=1
+PASS 3: LED=4000, START=1, STOP=1
+PASS 4: LED=4000, START=2, STOP=1
+PASS 5: LED=4033, START=2, STOP=1
+PASS 6: LED=8015, START=2, STOP=1
+PASS 7: stuck SDA detected
+PASS 8: stuck SCL detected
+PASS 9: LED=8015, START=2, STOP=1
+ALL 9 TESTS PASSED
+
+tb_max30102_raw
+PASS 1: init/readback, 70 paired samples, FIFO wrap, bars, saturation, activity, stretching
+PASS 2: error detected and bus released
+PASS 3: error detected and bus released
+PASS 4: error detected and bus released
+PASS 5: error detected and bus released
+PASS 6: error detected and bus released
+PASS 7: nine-clock bus recovery and reset/retry
+PASS 8: error detected and bus released
+PASS 9: error detected and bus released
+ALL 9 TESTS PASSED
+
+tb_uart
+PASS UART boundary values and 115200 8N1 decoding
+PASS overload flags a loss without corrupting the current frame
+PASS reset and clean restart
+
+tb_stream
+PASS physical I2C pins -> RED/IR extraction -> UART pins at 100 MHz
+
+Python syntax and source identity checks passed.
+
+All 21 FPGA pin assignments were checked against Digilent Nexys-A7-100T-Master.xdc.
+Vivado implementation of this newly organized folder was not rerun in this environment.
+The user previously generated and programmed the supplied designs in Vivado 2024.1.
