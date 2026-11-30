@@ -33,7 +33,7 @@ directly. Ties select class `0`.
 
 ## Run the simulation
 
-Open a terminal in `ec551_npu` so the relative paths to `data/` resolve.
+Open a terminal in `npu` so the relative paths to `data/` resolve.
 With Vivado's simulator tools on your `PATH`, run:
 
 ```text
