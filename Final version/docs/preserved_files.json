@@ -1,0 +1,50 @@
+{
+  "host/ppg_monitor_dashboard.py": {
+    "unchanged": true,
+    "sha256": "e27ba641e1030dd845efea85163356123111c8d59f85ba760e89b56221442560"
+  },
+  "host/virtual_ppg_sensor.py": {
+    "unchanged": true,
+    "sha256": "abe2051daa34987171bc86cbf09d2dc2faf2231e3bb902636733d6167ab11946"
+  },
+  "rtl/uart_tx.xdc": {
+    "unchanged": true,
+    "sha256": "1bcf030367bdd68fc1edceea20396f36ec3842213b00d30f018501df31f48331"
+  },
+  "rtl/max30102_stream_top.v": {
+    "unchanged": true,
+    "sha256": "184cf79fb99f577f56e4984cd173e3ee247afc7680c09978782460e0521c92a5"
+  },
+  "rtl/ppg_butterworth_bp.v": {
+    "unchanged": true,
+    "sha256": "e663ea629670f968bc5f131912094d597e328fb718d8eb2977b46c79dae02df7"
+  },
+  "rtl/nexys_a7_base.xdc": {
+    "unchanged": true,
+    "sha256": "772a8d347aec84d2fff03a1644083bab207bca918b35dcd3fa76952cbddf4a9a"
+  },
+  "rtl/mac.v": {
+    "unchanged": true,
+    "sha256": "af26e8f0a3acf9b9d0b0e48c5f44939550db454e86d7ef95cca9bd8d14f34d5a"
+  },
+  "rtl/data/weights.mem": {
+    "unchanged": true,
+    "sha256": "ff787ee88c0f15e7415192ca2a3119b8414d0a97040a33e86c7ddaa1ec2f395d"
+  },
+  "rtl/data/biases.mem": {
+    "unchanged": true,
+    "sha256": "1852f34f6c34d41c7d9b2a5c63c977ae464622f212a423c95c6934ba31116782"
+  },
+  "rtl/data/quant_params.vh": {
+    "unchanged": true,
+    "sha256": "18ad14e14c2f2040972b5e48d895b27683e7051d7876f6e988320abd3d9ac32a"
+  },
+  "rtl/data/samples.mem": {
+    "unchanged": true,
+    "sha256": "296bfa3eda03bb391ed16d8fe1b315da3b81d0df08c73ea0c134078bfd1c18d4"
+  },
+  "rtl/data/scores.mem": {
+    "unchanged": true,
+    "sha256": "d6521705ef023b170ee52440d892f6ede8d19333d09eeb0f75c9ba53a516a025"
+  }
+}

@@ -1,0 +1,90 @@
+{
+    "model_name": "Dilated PPG CNN",
+    "sampling_rate": 64,
+    "window_seconds": 10,
+    "input_shape": [
+        1,
+        640
+    ],
+    "total_parameters": 738,
+    "classes": {
+        "0": "Normal",
+        "1": "AFIB/AFL"
+    },
+    "preprocessing": {
+        "filter": "Butterworth bandpass",
+        "filter_order_argument": 4,
+        "effective_bandpass_order": 8,
+        "lowcut_hz": 0.5,
+        "highcut_hz": 4.0,
+        "normalization": "Per-window z-score",
+        "filter_state": "Reset per window"
+    },
+    "layers": [
+        {
+            "type": "Conv1D",
+            "input_channels": 1,
+            "output_channels": 8,
+            "kernel_size": 5,
+            "dilation": 8,
+            "padding": 16,
+            "stride": 1
+        },
+        {
+            "type": "ReLU"
+        },
+        {
+            "type": "MaxPool1D",
+            "kernel_size": 2,
+            "stride": 2
+        },
+        {
+            "type": "Conv1D",
+            "input_channels": 8,
+            "output_channels": 16,
+            "kernel_size": 5,
+            "dilation": 16,
+            "padding": 32,
+            "stride": 1
+        },
+        {
+            "type": "ReLU"
+        },
+        {
+            "type": "GlobalAveragePooling",
+            "output_size": 1
+        },
+        {
+            "type": "Flatten"
+        },
+        {
+            "type": "Linear",
+            "input_features": 16,
+            "output_features": 2
+        }
+    ],
+    "weight_quantization": {
+        "type": "Symmetric per-tensor INT8",
+        "range": [
+            -127,
+            127
+        ],
+        "bias_format": "FP32",
+        "scales": {
+            "network.0.weight": 0.005821852944791317,
+            "network.3.weight": 0.00462866947054863,
+            "network.7.weight": 0.004320239182561636
+        },
+        "status": "Experimental weight-only quantization"
+    },
+    "weight_order": {
+        "convolution": "output_channel, input_channel, kernel",
+        "linear": "output_feature, input_feature",
+        "flattening": "Row-major C order"
+    },
+    "fp32_test_accuracy": 0.7243880326382592,
+    "fp32_macro_f1": 0.7231078197564955,
+    "quantized_test_accuracy": 0.7234814143245694,
+    "quantized_macro_f1": 0.722162346087363,
+    "prediction_agreement": 0.99909338168631
+}
