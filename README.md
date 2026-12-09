@@ -5,6 +5,33 @@ A PPG (photoplethysmography) monitoring project using the **MAX30102**, **Nexys 
 **Two operating modes:**
 - **Without the FPGA:** `ppg_auto_demo.py` selects a recorded CSV, launches a Vivado/XSim Verilog simulation, reads the simulated UART packets, and replays them on the dashboard at 100 samples/s.
 - **With the FPGA:** the MAX30102 supplies live samples to the Nexys A7; the FPGA filters IR and transmits real UART packets to the Python dashboard. This hardware path still needs an end-to-end test on the board.
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+## Final Project Demo Video
+
+**Video:** [Watch / Download Final Demo](https://drive.google.com/file/d/13VeENdSgLrkgK0B0kyNtjaLj9AFEW5ME/view?usp=sharing)
+
+**YouTube Title:**
+FPGA-Based Real-Time PPG Vital Signs Monitor | EC551 Final Project
+
+**Group Members:**
+[Ian Peng, Aoke Huang, Sirena Sun, Riasat Audhy, Benine Tayeb]
+
+**Project Description:**
+
+We developed a real-time photoplethysmography (PPG)
+monitoring system using the MAX30102 sensor and a
+Nexys A7 FPGA.
+
+Our Verilog design acquires sensor data through I2C,
+applies a Butterworth bandpass filter, and transmits
+measurements over UART to a Python dashboard for
+heart-rate estimation and visualization.
+
+We also implemented a CNN-based heart-rhythm
+classification prototype using an FPGA neural
+processing unit (NPU).
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 ## Minimal project structure
 
