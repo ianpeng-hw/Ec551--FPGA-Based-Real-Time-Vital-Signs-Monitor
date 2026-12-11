@@ -20,7 +20,7 @@ sensor measures the blood-volume pulse at a fingertip, and the FPGA:
 
 The PC shows the waveforms, heart rate and CNN result on a live dashboard.
 
-- **Demo video:** [Watch / download](https://drive.google.com/file/d/13VeENdSgLrkgK0B0kyNtjaLj9AFEW5ME/view?usp=sharing)
+- **Demo videos:** [YouTube](https://youtu.be/v0r5spl6NKY) · [Google Drive](https://drive.google.com/file/d/13VeENdSgLrkgK0B0kyNtjaLj9AFEW5ME/view?usp=sharing)
 - **Final presentation:** [FPGA-Based Real-Time PPG Vital Signs Monitor_EC551_Final Project.pptx](FPGA-Based%20Real-Time%20PPG%20Vital%20Signs%20Monitor_EC551_Final%20Project.pptx)
 
 ## Table of Contents
@@ -202,7 +202,9 @@ Press BTNC when `record_board.py` asks, so that the recording starts from a rese
 
 ## Demo Results
 
-Demo video: [Watch / download](https://drive.google.com/file/d/13VeENdSgLrkgK0B0kyNtjaLj9AFEW5ME/view?usp=sharing)
+Demo videos: [YouTube](https://youtu.be/v0r5spl6NKY) · [Google Drive](https://drive.google.com/file/d/13VeENdSgLrkgK0B0kyNtjaLj9AFEW5ME/view?usp=sharing)
+
+[![Demo video on YouTube](https://img.youtube.com/vi/v0r5spl6NKY/hqdefault.jpg)](https://youtu.be/v0r5spl6NKY)
 
 | Check | Result | Evidence |
 |---|---|---|
