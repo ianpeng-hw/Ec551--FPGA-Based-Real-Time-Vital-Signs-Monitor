@@ -1,235 +1,349 @@
-# EC551 — FPGA-Based Real-Time Vital Signs Monitor
+# FPGA-Based Real-Time PPG Vital Signs Monitor
 
-A PPG (photoplethysmography) monitoring project using the **MAX30102**, **Nexys A7-100T**, Verilog, and Python. The hardware design acquires RED/IR samples, filters IR with a fixed-point Butterworth band-pass filter, and sends data over UART. Python estimates heart rate (BPM) and displays the signals.
+![Verilog](https://img.shields.io/badge/HDL-Verilog-blue?style=flat-square)
+![FPGA](https://img.shields.io/badge/FPGA-Nexys%20A7--100T-orange?style=flat-square)
+![Python](https://img.shields.io/badge/host-Python%203-blue?style=flat-square)
+![Course](https://img.shields.io/badge/course-EC551%20Fall%202026-lightgrey?style=flat-square)
+[![standard-readme compliant](https://img.shields.io/badge/readme%20style-standard-brightgreen.svg?style=flat-square)](https://github.com/RichardLitt/standard-readme)
 
-**Two operating modes:**
-- **Without the FPGA:** `ppg_auto_demo.py` selects a recorded CSV, launches a Vivado/XSim Verilog simulation, reads the simulated UART packets, and replays them on the dashboard at 100 samples/s.
-- **With the FPGA:** the MAX30102 supplies live samples to the Nexys A7; the FPGA filters IR and transmits real UART packets to the Python dashboard. This hardware path still needs an end-to-end test on the board.
--------------------------------------------------------------------------------------------------------------------------------------------------------------
+A real-time photoplethysmography (PPG) monitor on a Nexys A7-100T FPGA: live sensor acquisition over I²C, a fixed-point band-pass filter, and an INT8 CNN accelerator for heart-rhythm classification.
 
-## Final Project Demo Video
+This is the final project for EC551, Advanced Digital Design with Verilog and
+FPGAs (Boston University, Fall 2026, Prof. Douglas Densmore). A MAX30102 optical
+sensor measures the blood-volume pulse at a fingertip, and the FPGA:
 
-**Video:** [Watch / Download Final Demo](https://drive.google.com/file/d/13VeENdSgLrkgK0B0kyNtjaLj9AFEW5ME/view?usp=sharing)
+- reads red and infrared samples from the sensor over I²C at 100 samples/s, with a self-checking start-up sequence;
+- removes the large DC level and breathing drift with a fixed-point 0.5–4 Hz Butterworth band-pass filter;
+- streams raw and filtered samples to the PC over USB-UART in sequence-numbered frames;
+- classifies 10-second windows as Normal or AFIB/AFL with an INT8 CNN accelerator (NPU);
+- shows the heart rate, computed on the PC, on its seven-segment display.
 
-**YouTube Title:**
-FPGA-Based Real-Time PPG Vital Signs Monitor | EC551 Final Project
+The PC shows the waveforms, heart rate and CNN result on a live dashboard.
 
-**Group Members:**
-[Ian Peng, Aoke Huang, Sirena Sun, Riasat Audhy, Benine Tayeb]
+- **Demo video:** [Watch / download](https://drive.google.com/file/d/13VeENdSgLrkgK0B0kyNtjaLj9AFEW5ME/view?usp=sharing)
+- **Final presentation:** [FPGA-Based Real-Time PPG Vital Signs Monitor_EC551_Final Project.pptx](FPGA-Based%20Real-Time%20PPG%20Vital%20Signs%20Monitor_EC551_Final%20Project.pptx)
 
-**Project Description:**
+## Table of Contents
 
-We developed a real-time photoplethysmography (PPG)
-monitoring system using the MAX30102 sensor and a
-Nexys A7 FPGA.
+- [Security](#security)
+- [Background](#background)
+- [Install](#install)
+- [FPGA Deployment](#fpga-deployment)
+- [Usage](#usage)
+  - [Live dashboard](#live-dashboard)
+  - [Hardware reference check](#hardware-reference-check)
+  - [Check the filter on the board](#check-the-filter-on-the-board)
+- [Demo Results](#demo-results)
+- [Repository Structure](#repository-structure)
+- [Known Limitations](#known-limitations)
+- [API](#api)
+- [Maintainers](#maintainers)
+- [Thanks](#thanks)
+- [Contributing](#contributing)
+- [License](#license)
 
-Our Verilog design acquires sensor data through I2C,
-applies a Butterworth bandpass filter, and transmits
-measurements over UART to a Python dashboard for
-heart-rate estimation and visualization.
+## Security
 
-We also implemented a CNN-based heart-rhythm
-classification prototype using an FPGA neural
-processing unit (NPU).
-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+The host software runs on your own computer and talks to the board only through
+the USB-UART cable (one COM port); it never uses the network. The dashboard does
+not write files. The tools in `verification/` write a CSV and a PNG into the
+folder they are run from. The heart rate and rhythm class are not medical
+measurements (see [Known Limitations](#known-limitations)).
 
-## Minimal project structure
+## Background
 
-```text
-EC551-Clean/
+Our goal was to build a complete real-time signal chain in hardware, from light
+reflected by a fingertip to a heart rate and a rhythm classification, with every
+block between the sensor and the USB cable written in Verilog by the team (no
+soft processor, no vendor IP).
+
+```mermaid
+flowchart LR
+    S["MAX30102 sensor<br/>red + IR light"]
+
+    subgraph FPGA["Nexys A7-100T · our Verilog @ 100 MHz"]
+        SEN["Sensor interface<br/>I²C master + control FSM<br/>max30102_stream_sensor"]
+        FIL["Band-pass filter<br/>Butterworth 0.5–4 Hz, fixed-point<br/>ppg_butterworth_bp"]
+        TX["UART transmitter<br/>ppg_monitor_uart"]
+        RX["UART receiver + BPM display<br/>bpm_uart_display"]
+        LD["NPU loader<br/>npu_uart_loader"]
+        NPU["CNN accelerator<br/>npu + mac"]
+        SEG["Seven-segment<br/>BPM"]
+    end
+
+    PC["PC · Python host<br/>heart rate, CNN input, dashboard"]
+
+    S <-->|"I²C"| SEN
+    SEN -->|"IR, 18-bit, 100 / s"| FIL
+    SEN -->|"raw RED + IR"| TX
+    FIL -->|"filtered IR, 24-bit"| TX
+    TX -->|"56-byte frame, 100 / s"| PC
+    PC -->|"BPM commands,<br/>648-byte CNN window"| RX
+    RX --> SEG
+    RX --> LD --> NPU
+    NPU -->|"scores + class"| TX
+```
+
+### Key design decisions
+
+- **Self-checking sensor start-up.** The I²C master is written from scratch:
+  open-drain outputs, about 80 kHz, clock-stretch timeout and stuck-bus recovery.
+  The controller checks the chip ID (`0x15`), soft-resets the sensor and writes
+  eleven configuration registers, reading each one back. A failed check, a FIFO
+  overflow or one second without data stops the pipeline and lights LD14 instead
+  of sending bad data.
+- **Polling at 1 ms; 100 samples/s at 18 bits.** The sensor FIFO is polled every
+  millisecond, ten times faster than the sample rate, instead of using the
+  interrupt pin. 100 samples/s covers heart rates up to 240 BPM, and 18-bit
+  resolution is needed because the pulse is less than 1 % of the raw signal.
+- **Fixed-point biquad cascade.** The 0.5–4 Hz Butterworth filter is four
+  second-order sections in series rather than one high-order filter, which would
+  be too sensitive to coefficient rounding with poles this close to the unit
+  circle. Coefficients are signed Q28, data is Q16 in 40-bit registers, and the
+  76-bit accumulator cannot overflow.
+- **One multiplier, pipelined.** A new sample arrives only every 10 ms, so one
+  multiplier is reused for all 20 multiply-adds of a sample (65 cycles,
+  0.65 µs). The single-cycle multiply-accumulate was the critical timing path,
+  so its operands and product are registered.
+- **Raw and filtered data in the same frame.** Every UART frame carries the
+  sample's sequence number, raw RED and IR, and the filtered IR. The PC can detect
+  lost frames and recompute the filter to check the FPGA bit for bit.
+- **Shared-MAC INT8 NPU.** One signed 8-bit multiply-accumulate unit runs both
+  dilated convolution layers and the linear layer. For timing closure in the
+  integrated design, memory reads and the global-average-pooling division were
+  split across clock cycles (712,340 cycles, about 7.1 ms per inference).
+- **Checked PC-to-FPGA link.** CNN input windows are sent as 648-byte binary
+  frames with a length and CRC16 check, kept apart from the ASCII BPM commands.
+  An invalid or truncated frame never starts inference.
+- **Heart rate on the PC, shown on the board.** The PC estimates BPM by
+  autocorrelation and sends it back to the FPGA for the seven-segment display,
+  which shows `---` when the finger is removed.
+
+## Install
+
+Requirements:
+
+- Digilent Nexys A7-100T (`xc7a100tcsg324-1`) and a MAX30102 sensor module (3.3 V, I²C).
+- AMD Vivado 2024.1 with Artix-7 support. The build scripts are Windows batch files.
+- Python 3 with the packages in `Final version/host/requirements.txt`
+  (numpy, scipy, matplotlib, pandas, pyserial).
+
+```bash
+git clone https://github.com/ianpeng-hw/Ec551--FPGA-Based-Real-Time-Vital-Signs-Monitor.git
+```
+
+Copy `Final version` to a short local path without spaces, for example
+`C:\FPGA\EC551_Final`, before running the Vivado scripts. Then install the host
+packages:
+
+```bat
+cd C:\FPGA\EC551_Final\host
+py -m pip install -r requirements.txt
+```
+
+Wire the sensor to Pmod header JA with the board powered off:
+
+| Sensor | Pmod JA | FPGA pin |
+|---|---|---|
+| VIN (3.3 V) | pin 6 (VCC) | — |
+| GND | pin 5 (GND) | — |
+| SCL | JA1 | C17 |
+| SDA | JA2 | D18 |
+
+## FPGA Deployment
+
+Full instructions are in
+[`Final version/docs/build_notes.md`](Final%20version/docs/build_notes.md).
+
+### 1. Simulate
+
+Run `tools\run_simulation.bat`. It runs all six self-checking testbenches and
+must end with `ALL ... SELF-CHECKING TESTBENCHES PASSED`.
+
+### 2. Build
+
+Run `tools\build_bitstream.bat`. It creates the Vivado project, runs synthesis and
+implementation, checks timing and DRC, and must end with `BUILD PASSED`. The
+bitstream is
+`vivado\ppg_integrated\ppg_integrated.runs\impl_1\max30102_filtered_top.bit`.
+
+### 3. Program
+
+Program the board with Vivado Hardware Manager. The scripts never program the
+board themselves. The FPGA loses its design at power-off, so program it again
+after every power cycle.
+
+### 4. Board mapping
+
+| Board | Function |
+|---|---|
+| BTNC (N17) | Reset: restarts the sensor, filter, UART sequence and NPU |
+| JA1 / JA2 (C17 / D18) | I²C SCL / SDA to the sensor |
+| USB-UART (D4 TX, C4 RX) | Frames to the PC, BPM and CNN data from the PC |
+| LD15 | Sensor configured, no overrun |
+| LD14 | Error: I²C failure, wrong chip ID, no data for 1 s, or overrun |
+| LD13 | Sign of the filtered IR; blinks with the heartbeat when a finger is on the sensor |
+| LD12 | Filter activity: toggles every 64 samples |
+| LD6–LD11 / LD0–LD5 | IR / red light-level bars (2,048 to 65,536 counts) |
+| Seven-segment display | Heart rate from the PC; `---` without a finger |
+
+## Usage
+
+### Live dashboard
+
+```bat
+cd C:\FPGA\EC551_Final\host
+py ppg_live_minimal.py --port COM4
+```
+
+Replace `COM4` with the board's port (Windows Device Manager → Ports). Place a
+fingertip gently on the sensor and keep still. The dashboard plots raw RED, raw
+IR and the FPGA-filtered IR, shows the heart rate after about 7 seconds of good
+signal and the CNN result after each 10-second window, and clears both when the
+finger is removed.
+
+### Hardware reference check
+
+```bat
+py ppg_live_minimal.py --port COM4 --check-npu
+```
+
+Sends the ten reference windows to the board and checks that the NPU returns
+exactly the expected scores and class for each. Let it finish before starting
+the live dashboard.
+
+### Check the filter on the board
+
+[`verification/`](verification/) records the board's frames and checks the FPGA
+filter against the Python model sample by sample:
+
+```bat
+cd verification
+py record_board.py --port COM4 --seconds 60
+py verify_board.py board_<time>.csv
+```
+
+Press BTNC when `record_board.py` asks, so that the recording starts from a reset.
+
+## Demo Results
+
+Demo video: [Watch / download](https://drive.google.com/file/d/13VeENdSgLrkgK0B0kyNtjaLj9AFEW5ME/view?usp=sharing)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Filter: Verilog vs. Python fixed-point model | 10,486 / 10,486 samples identical (recorded IR, simulation) | [`verification/`](verification/) |
+| Integrated testbenches | 6 / 6 pass in Vivado 2024.1 XSim | [`docs/verification.md`](Final%20version/docs/verification.md) |
+| NPU reference windows on the board | 10 / 10 exact scores and class | [`docs/verification.md`](Final%20version/docs/verification.md) |
+| Timing at 100 MHz | WNS +1.385 ns, no failing setup or hold paths | [`docs/reports/`](Final%20version/docs/reports/) |
+| Resources (XC7A100T) | 2,636 LUTs (4.2 %), 2,034 flip-flops (1.6 %), 4 DSPs, 0.5 BRAM | [`docs/reports/utilization.rpt`](Final%20version/docs/reports/utilization.rpt) |
+| Heart rate vs. commercial wearables | Usually up to 7 BPM lower than WHOOP and Apple Watch readings (informal comparison, not a clinical study) | Team measurements |
+| Live board | Raw and filtered waveforms and BPM on the dashboard; seven-segment display follows the BPM; finger removal clears the display to `---` and the readings recover when the finger is replaced | [`docs/verification.md`](Final%20version/docs/verification.md) |
+
+## Repository Structure
+
+```
+Ec551--FPGA-Based-Real-Time-Vital-Signs-Monitor/
 ├── README.md
-├── ppg_auto_demo.py              # One-command board-free demo
-├── ppg_monitor_dashboard.py      # BPM estimation, UART parsing, graphs
-├── virtual_ppg_sensor.py        # Fixed-point Python filter and recording helpers
-├── PPG_Sampling/
-│   ├── ppg_20261119_Ianleftthumb.csv
-│   ├── ppg_20261119_Ianrightthumb.csv
-│   ├── ppg_20261119_sirenaleftthumb.csv
-│   └── ppg_20261119_sirenarightthumb.csv
-├── rtl/
-│   ├── max30102_stream_top.v
-│   ├── max30102_filtered_top.v
-│   ├── ppg_butterworth_bp.v
-│   └── ppg_monitor_uart.v
-├── sim/
-│   └── tb_ppg_filter_uart.v
-└── constraints/
-    ├── nexys_a7_base.xdc
-    └── uart_tx.xdc
+├── FPGA-Based Real-Time PPG Vital Signs Monitor_EC551_Final Project.pptx
+├── Final version/                # the final integrated system
+│   ├── rtl/                      # Verilog, constraints, NPU weights (data/)
+│   │   ├── max30102_filtered_top.v   # top level, NPU loader, BPM display
+│   │   ├── max30102_stream_top.v     # I²C master and sensor controller
+│   │   ├── ppg_butterworth_bp.v      # fixed-point band-pass filter
+│   │   ├── ppg_monitor_uart.v        # UART frame transmitter
+│   │   ├── npu.v, mac.v              # INT8 CNN accelerator
+│   │   └── nexys_a7_base.xdc, uart_tx.xdc
+│   ├── tests/                    # six self-checking testbenches, Python host tests
+│   ├── tools/                    # simulation, project and bitstream scripts
+│   ├── host/                     # Python dashboard (ppg_live_minimal.py)
+│   └── docs/                     # build notes, UART protocol, verification record, Vivado reports
+├── npu/                          # NPU on its own: RTL, testbench, prepare_model.py
+├── cnn_training/                 # CNN training notebook and model handoff
+├── verification/                 # record the board's output and check it against the Python model
+└── history/                      # earlier development stages (see history/README.md)
+    ├── 01_hardware_bringup/      # MAX30102 bring-up, first Verilog filter and UART
+    ├── 02_filter_and_simulation/ # filter design, recordings, board-free simulation demo
+    └── 03_live_sensor_demo/      # live demo used in the Dec 1 presentation
 ```
 
-Use the **latest working copies** of the newly developed files from your existing Vivado project and VS Code folder. A fresh GitHub clone may contain only the original sensor RTL, constraints, and recordings; the newer top/filter/UART/testbench and Python scripts must be copied over before the clean project will work.
+`npu/npu.v` is the accelerator as first written; `Final version/rtl/npu.v` is the
+same design after the timing revision for integration.
 
-## Files and responsibilities
+## Known Limitations
 
-### Verilog design sources (`rtl/`)
+- Heart rate is estimated on the PC (autocorrelation) and sent back to the board
+  for display. The BPM field in the FPGA's UART frame is a placeholder.
+- The CNN reached 72.4 % test accuracy on VitalDB (72.3 % with INT8 weights). No
+  participants with AFIB/AFL were available, so its accuracy on our sensor data
+  was not measured. On our healthy volunteers it often reported AFIB/AFL, most
+  likely because our recordings differ from the clinical training data. Treat the
+  classification as experimental.
+- The heart rate needs a still finger with gentle contact; motion and pressure
+  changes disturb the signal.
+- LD13 shows only the sign of the filtered signal, so it also flickers on noise
+  when no finger is on the sensor.
+- The build scripts are written for Windows and Vivado 2024.1.
+- This is a course project, not a medical device.
 
-| File | Purpose | Required? |
-| --- | --- | --- |
-| `max30102_stream_top.v` | Existing MAX30102 I²C sensor controller; defines `max30102_stream_sensor` and related modules. | **Yes** |
-| `max30102_filtered_top.v` | **FPGA design top.** Wires sensor RED/IR and `sample_valid` to the Butterworth filter; latches raw samples and connects the filtered output to UART and LED indicators. | **Yes** |
-| `ppg_butterworth_bp.v` | Synthesizable, fixed-point **0.5–4 Hz Butterworth band-pass** filter for 100 Hz IR samples; emits signed 24-bit `filtered_sample` with `filtered_valid`. | **Yes** |
-| `ppg_monitor_uart.v` | Verilog UART transmitter; sends sequence, raw RED/IR, filtered IR, and placeholder BPM fields in an ASCII packet at **115200 baud** on hardware. | **Yes** |
+## API
 
-The current FPGA top uses **`max30102_filtered_top`**. Make sure it instantiates `ppg_monitor_uart` rather than the older `max30102_csv_uart`, and that UART input `.sample_valid` is connected to **`filtered_valid`** from the filter.
+The board and the PC communicate over USB-UART at 115200 baud, 8N1. The full
+specification is in [`Final version/docs/protocol.md`](Final%20version/docs/protocol.md).
 
-### Verilog simulation source (`sim/`)
-
-| File | Purpose | Required? |
-| --- | --- | --- |
-| `tb_ppg_filter_uart.v` | **Simulation top.** Reads a chosen RED/IR recording from generated `.mem` files, feeds the Verilog filter, exercises UART, decodes transmitted bytes, and writes `uart_monitor_frames.txt`. | **Yes for board-free demo**, not for the FPGA bitstream |
-
-The testbench uses an **accelerated UART baud rate** so full recordings simulate quickly; the physical top uses **115200 baud**. The testbench does **not** emulate the actual MAX30102 I²C electrical interface.
-
-### Constraints (`constraints/`)
-
-| File | Purpose | Required? |
-| --- | --- | --- |
-| `nexys_a7_base.xdc` | Nexys A7 clock (100 MHz), reset, MAX30102 SCL/SDA, and 16 LED pin constraints. | **Yes for bitstream** |
-| `uart_tx.xdc` | Maps `uart_tx` to the Nexys A7 onboard USB-UART connection. | **Yes for bitstream** |
-
-These constraints target the **Nexys A7-100T**, part **`xc7a100tcsg324-1`**. Confirm the board variant and physical wiring before programming. Keep only the pin constraints needed for this top to avoid conflicting assignments.
-
-### Python 
-
-| File | Purpose | Required? |
-| --- | --- | --- |
-| `ppg_auto_demo.py` | **Main board-free launcher:** choose a recording, generate `.mem` files, start Vivado in batch mode, consume decoded UART packets, calculate BPM, and update the dashboard. | **Yes for automated simulation** |
-| `ppg_monitor_dashboard.py` | Parses UART packet data, estimates BPM using the current **Python autocorrelation approach**, applies signal-valid/hold behavior, and plots raw RED, raw IR, filtered IR, and BPM. Also supports a serial COM port for future live hardware. | **Yes** |
-| `virtual_ppg_sensor.py` | Contains `FixedPointButterworth`, `FS`, and helpers for loading/selecting recordings; imported by the Python dashboard's recorded-playback mode. Can also run a standalone Python-only virtual sensor. | **Yes for current dashboard playback** |
-
-**Important:** During the automated Vivado demo, the **0.5–4 Hz filter is Verilog**, not the Python filter. **BPM is still calculated in Python**; the UART's BPM and BPM-valid fields are placeholders (`00,0`) in the current RTL top. The dashboard may use an *additional* Python filter internally for autocorrelation-based BPM estimation.
-
-### Original PPG recordings (`PPG_Sampling/`)
-
-| File | Recorded source | Samples | Duration at 100 Hz |
-| --- | --- | ---: | ---: |
-| `ppg_20261119_Ianleftthumb.csv` | Ian, left thumb | 11,094 | 110.94 s |
-| `ppg_20261119_Ianrightthumb.csv` | Ian, right thumb | 10,486 | 104.86 s |
-| `ppg_20261119_sirenaleftthumb.csv` | Sirena, left thumb | 11,293 | 112.93 s |
-| `ppg_20261119_sirenarightthumb.csv` | Sirena, right thumb | 12,337 | 123.37 s |
-
-The launcher reads `red` and `ir` columns directly; it ignores backup copies such as filenames containing `copy`. Keep the original CSVs unchanged.
-
-## Setup in a fresh Vivado project
-
-1. Install Vivado (tested in **2026.1**) and select the **Nexys A7-100T / `xc7a100tcsg324-1`** target part.
-2. Create a new Vivado RTL project. Add **all four `rtl/*.v` files as Design Sources**. Right-click **`max30102_filtered_top` → Set as Top** for the FPGA design.
-3. Add **`sim/tb_ppg_filter_uart.v` as a Simulation Source**. Set **`tb_ppg_filter_uart` as the Simulation Top**. Design Top and Simulation Top are different on purpose.
-4. Add both **`constraints/*.xdc` files as Constraints**.
-5. Run synthesis, implementation, and bitstream generation. Fix any pin-constraint or timing errors rather than suppressing them.
-6. Keep the Verilog source and constraints under version control; generated Vivado project folders, waveform databases, bitstreams, and logs need not be committed unless your team specifically wants them.
-
-## Python dependencies
-
-Install Python 3 and the required packages:
-
-```powershell
-py -m pip install numpy pandas matplotlib scipy pyserial
-```
-
-## Update paths after moving to a new Vivado project
-
-In **`ppg_auto_demo.py`**, change the paths to the new project and your Vivado installation:
-
-```python
-VIVADO = Path(r"C:\AMDDesignTools\2026.1\Vivado\bin\vivado.bat")
-PROJECT = Path(r"C:\path\to\NEW_PROJECT\NEW_PROJECT.xpr")
-INPUT_DIR = PROJECT.parent / "ppg_demo_input"
-UART_FILE = (
-    PROJECT.parent / f"{PROJECT.stem}.sim"
-    / "sim_1" / "behav" / "xsim" / "uart_monitor_frames.txt"
-)
-```
-
-The existing **`tb_ppg_filter_uart.v`** also contains absolute paths to `ppg_demo_input/selected_red.mem`, `selected_ir.mem`, and `selected_count.txt`. **Update all three** to the new Vivado project location before running the simulation. Alternatively, modify the testbench and launcher together to use a shared project-relative path.
-
-Avoid running two simulations against the same Vivado project at the same time: XSim may lock `simulate.log`. Close Vivado/XSim before running the automatic launcher if necessary.
-
-## Run the board-free integrated demo
-
-From the directory containing `ppg_auto_demo.py`:
-
-```powershell
-py ppg_auto_demo.py
-```
-
-1. Select recording **1–4**.
-2. Python creates `ppg_demo_input/selected_red.mem`, `selected_ir.mem`, and `selected_count.txt`.
-3. The launcher opens the Vivado `.xpr` in **batch mode** and runs the Verilog testbench.
-4. The testbench writes decoded simulated UART packets to `uart_monitor_frames.txt`.
-5. Python reads those packets, estimates BPM, and displays the four live-looking plots at **100 samples/s**.
-6. Check `vivado_auto_demo.log` for `PASS: ALL UART FRAMES RECEIVED` and matching sent/received counts.
-
-**Note:** This is a Verilog **simulation** with paced Python playback. The real FPGA is not involved, and the recorded RED/IR data are not reacquired from a sensor.
-
-### UART packet format
+FPGA to PC, one 56-byte ASCII frame per sample (100 per second), hexadecimal fields:
 
 ```text
-M,ssss,rrrrr,iiiii,ffffff,bb,v
+M,ssss,rrrrr,iiiii,ffffff,bb,v,N,jjjj,s,c,nnnnnn,aaaaaa
 ```
 
-- `ssss`: 16-bit sequence number (4 hex characters)
-- `rrrrr`: raw RED, 18-bit measurement (5 hex characters)
-- `iiiii`: raw IR, 18-bit measurement (5 hex characters)
-- `ffffff`: signed 24-bit filtered IR, two's-complement hex (6 characters)
-- `bb`: BPM field (currently `00` placeholder from FPGA top)
-- `v`: BPM-valid flag (currently `0` placeholder)
+| Field | Meaning |
+|---|---|
+| `ssss` | 16-bit sequence number |
+| `rrrrr`, `iiiii` | Raw RED and IR, 18-bit |
+| `ffffff` | Filtered IR, signed 24-bit |
+| `bb`, `v` | BPM field and valid flag (placeholders) |
+| `N` | Integration version marker |
+| `jjjj` | Current NPU request ID |
+| `s` | NPU status: bit 0 result valid, bit 1 busy, bit 2 loading, bit 3 protocol error |
+| `c` | Class: 0 Normal, 1 AFIB/AFL |
+| `nnnnnn`, `aaaaaa` | Normal and AFIB/AFL scores, signed 21-bit |
 
-For example, `FFFFFF` in the filtered field means **−1**, not an error. A packet is **31 bytes including newline**.
+PC to FPGA:
 
-## Run with the physical Nexys A7 (after hardware verification)
+| Message | Meaning |
+|---|---|
+| `BdddV\n`, `BdddH\n`, `B000I\n` | Heart rate for the seven-segment display: valid, held, or invalid (shows `---`) |
+| 648-byte binary frame | CNN input: `A5 5A`, request ID, sample count 640, 640 signed INT8 samples, CRC16 |
 
-1. Connect the MAX30102 to the appropriate I²C pins and power according to the module's voltage requirements and the `.xdc` mapping.
-2. Generate a bitstream with **`max30102_filtered_top`** as the FPGA Design Top, then program the Nexys A7.
-3. Identify the USB-UART COM port in Windows Device Manager.
-4. Run the Python dashboard, for example:
+## Maintainers
 
-   ```powershell
-   py ppg_monitor_dashboard.py --port COM5
-   ```
+- Ian Peng ([@ianpeng-hw](https://github.com/ianpeng-hw)): I²C master
+  (open-drain, clock-stretch timeout, bus recovery), board-vs-model verification
+  tools that check the FPGA filter sample by sample
+- Sirena Sun ([@Sirena1022](https://github.com/Sirena1022)): MAX30102 control FSM
+  (chip-ID check, register configuration with read-back, FIFO polling), MAX30102
+  bring-up tests on the Nexys A7, PPG recordings, live sensor pipeline (filter pipelined
+  for timing, UART frames, live dashboard), final integration (NPU on the FPGA,
+  seven-segment BPM display, host software, testbenches and build scripts)
+- Aoke Huang ([@ahc9701-wq](https://github.com/ahc9701-wq)): Butterworth filter
+  design and fixed-point Python model, first Verilog filter and UART, board-free
+  simulation demo
+- Riasat Audhy ([@RiasatA8](https://github.com/RiasatA8)): INT8 CNN accelerator
+  (NPU) and its testbench
+- Benine Tayeb ([@otayebBU](https://github.com/otayebBU)): CNN training on
+  VitalDB, INT8 weight quantization and FPGA handoff
 
-5. Confirm the dashboard's **serial mode uses `PeakBpmModel.push(filtered_ir)`** instead of displaying the UART's placeholder BPM value. Compare the received waveform against known-good recordings and check error/overrun LEDs.
+## Thanks
 
-**Hardware status:** The filter/UART path has passed the recorded-data simulation, and a bitstream was generated; end-to-end live MAX30102-to-dashboard operation has **not** yet been verified on the physical board.
+Thanks to Prof. Douglas Densmore for the course and guidance.
 
-## Generated files — do not confuse with source files
+## Contributing
 
-These are created by scripts or tools and do **not** have to be stored as hand-maintained project sources:
+This is a course project, so we are not accepting outside contributions. Within
+the team we each own separate folders, pull before starting work, and push to
+`main`.
 
-```text
-ppg_demo_input/selected_red.mem
-ppg_demo_input/selected_ir.mem
-ppg_demo_input/selected_count.txt
-run_ppg_automatic.tcl
-vivado_auto_demo.log
-<vivado_project>.sim/sim_1/behav/xsim/uart_monitor_frames.txt
-```
+## License
 
-## Older / optional files not needed for the minimal demo
-
-| File or folder | Why it is optional |
-| --- | --- |
-| `filterppg.py` | Older Python filtering/reference export script. Useful for regression checks, not the automated demo. |
-| `prepare_ppg_input.py` | Its recording-to-memory conversion is now integrated into `ppg_auto_demo.py`. |
-| `ppg_uart_playback.py` | Manual replay of an existing UART output file; replaced by automatic launch. |
-| `ppg_viewer.py` | Earlier raw-sensor serial viewer. |
-| `ppg_bpm.v` | Experimental standalone Verilog BPM module, **not connected** in the current FPGA top. |
-| `tb_ppg_butterworth_bp.v` / `samples_ir.mem` | Original standalone 3,000-sample filter verification test. |
-| `max30102_id_top.v` / `max30102_raw_top.v` | Earlier hardware bring-up and sensor-ID tests. |
-| `filtered_output/` / `replay_output/` | Older generated Python analysis and playback artifacts. |
-| CNN notebook and handoff files | Separate experimental work; CNN inference is **not** part of the current running FPGA pipeline. |
-
-Archive these rather than deleting them if they may be useful for your report or later development.
-
-## Current system responsibilities
-
-| Function | Board-free demo | Planned hardware demo |
-| --- | --- | --- |
-| Sensor data source | Recorded CSVs selected by Python | Live MAX30102 over I²C |
-| Fixed-point 0.5–4 Hz Butterworth | **Verilog in XSim** | **Verilog on FPGA** |
-| UART transmitter | Verilog simulated in XSim | Verilog UART pins/USB-UART |
-| BPM estimation and signal-quality gating | **Python** | **Python** |
-| Live visualization | **Python (Matplotlib)** | **Python (Matplotlib)** |
-
-**Disclaimer:** BPM is an experimental signal-processing estimate, not a clinically validated measurement.
+Coursework for EC551 at Boston University, Fall 2026. No open-source license is
+granted; all rights reserved by the authors.

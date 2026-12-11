@@ -1,13 +1,15 @@
 """Check a board recording made with record_board.py.
 
-    py verify_board.py board_20261130_153000.csv
+    py verify_board.py board_20261210_153000.csv
 
 1. Frames: is the sequence 0, 1, 2, ... with no gaps (no samples lost on the way to the PC)?
 2. Filter: run the recorded raw IR through FixedPointButterworth (the Python model in
-   live_sensor_demo/virtual_ppg_sensor.py, which matches ppg_butterworth_bp.v bit for bit) and
+   Final version/host/virtual_ppg_sensor.py, which matches ppg_butterworth_bp.v bit for bit) and
    compare with the filtered IR the FPGA sent. Every sample should be identical.
 3. Heart rate: run the same BPM estimator as the dashboard on the FPGA-filtered signal.
 A picture of the comparison is saved next to the CSV.
+
+This script only reads files: it does not change anything in Final version/.
 """
 import argparse
 import sys
@@ -17,7 +19,18 @@ import numpy as np
 import pandas as pd
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "live_sensor_demo"))
+# The Python model is imported from the final host code. The filter RTL (ppg_butterworth_bp.v) is
+# identical in Final version/ and in the 12/1 live demo, so either copy of the model gives the same
+# numbers; the live-demo copy is only used if the final one is missing.
+for candidate in (HERE.parent / "Final version" / "host",
+                  HERE.parent / "history" / "03_live_sensor_demo"):
+    if (candidate / "virtual_ppg_sensor.py").is_file():
+        sys.path.insert(0, str(candidate))
+        break
+else:
+    raise SystemExit("Cannot find virtual_ppg_sensor.py in 'Final version/host' or "
+                     "'history/03_live_sensor_demo'. Run this script from the repository's verification folder.")
+
 from virtual_ppg_sensor import FS, FixedPointButterworth   # noqa: E402
 from ppg_monitor_dashboard import PeakBpmModel             # noqa: E402
 

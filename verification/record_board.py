@@ -1,8 +1,14 @@
 """Record what the FPGA board sends, so it can be checked afterwards with verify_board.py.
 
-The board (live_sensor_demo, top = max30102_filtered_top) sends one line per sample:
-    M,ssss,rrrrr,iiiii,ffffff,bb,v
-    sequence, raw RED, raw IR, FPGA-filtered IR, BPM placeholder, BPM-valid placeholder
+Works with both board designs in this repository:
+
+* Final version (max30102_filtered_top with the NPU), 56-byte frames:
+      M,ssss,rrrrr,iiiii,ffffff,bb,v,N,jjjj,s,c,nnnnnn,aaaaaa
+* history/03_live_sensor_demo (the 12/1 live demo), 31-byte frames:
+      M,ssss,rrrrr,iiiii,ffffff,bb,v
+
+Only the first seven fields are recorded: sequence, raw RED, raw IR, FPGA-filtered IR, BPM field,
+BPM-valid field. Any fields after them (the NPU results in the final design) are ignored.
 
 Usage (Windows):
     py record_board.py --port COM4 --seconds 60
@@ -12,14 +18,18 @@ Usage (Windows):
    sequence counter, so the recording starts from the same state the Python check starts from.
 3. Put a finger on the sensor and keep still. The CSV is written to board_<time>.csv.
 
-Close the live dashboard first: only one program can open the COM port.
+Close the live dashboard first: only one program can open the COM port. This script only listens;
+it sends nothing to the board, so the seven-segment display shows --- while it runs.
 """
 import argparse
 import csv
 import re
 import time
 
-FRAME = re.compile(rb"M,([0-9A-Fa-f]{4}),([0-9A-Fa-f]{5}),([0-9A-Fa-f]{5}),([0-9A-Fa-f]{6}),([0-9A-Fa-f]{2}),([01])")
+# The first seven fields of every sensor frame; anything after them is accepted and ignored.
+FRAME = re.compile(
+    rb"M,([0-9A-Fa-f]{4}),([0-9A-Fa-f]{5}),([0-9A-Fa-f]{5}),([0-9A-Fa-f]{6}),([0-9A-Fa-f]{2}),([01])(?:,[^\r\n]*)?"
+)
 
 
 def parse(line):

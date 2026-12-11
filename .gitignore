@@ -238,3 +238,10 @@ results.xml
 asic/runs/
 
 data/
+
+# macOS
+.DS_Store
+
+# verification recordings (keep local unless you want to publish them)
+verification/board_*.csv
+verification/board_*.png
