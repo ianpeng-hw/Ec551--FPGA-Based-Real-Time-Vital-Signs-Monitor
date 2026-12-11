@@ -245,3 +245,6 @@ data/
 # verification recordings (keep local unless you want to publish them)
 verification/board_*.csv
 verification/board_*.png
+
+# Office lock files (created while a .pptx/.docx is open)
+~$*

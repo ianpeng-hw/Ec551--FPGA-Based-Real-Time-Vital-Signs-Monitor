@@ -57,32 +57,7 @@ reflected by a fingertip to a heart rate and a rhythm classification, with every
 block between the sensor and the USB cable written in Verilog by the team (no
 soft processor, no vendor IP).
 
-```mermaid
-flowchart LR
-    S["MAX30102 sensor<br/>red + IR light"]
-
-    subgraph FPGA["Nexys A7-100T · our Verilog @ 100 MHz"]
-        SEN["Sensor interface<br/>I²C master + control FSM<br/>max30102_stream_sensor"]
-        FIL["Band-pass filter<br/>Butterworth 0.5–4 Hz, fixed-point<br/>ppg_butterworth_bp"]
-        TX["UART transmitter<br/>ppg_monitor_uart"]
-        RX["UART receiver + BPM display<br/>bpm_uart_display"]
-        LD["NPU loader<br/>npu_uart_loader"]
-        NPU["CNN accelerator<br/>npu + mac"]
-        SEG["Seven-segment<br/>BPM"]
-    end
-
-    PC["PC · Python host<br/>heart rate, CNN input, dashboard"]
-
-    S <-->|"I²C"| SEN
-    SEN -->|"IR, 18-bit, 100 / s"| FIL
-    SEN -->|"raw RED + IR"| TX
-    FIL -->|"filtered IR, 24-bit"| TX
-    TX -->|"56-byte frame, 100 / s"| PC
-    PC -->|"BPM commands,<br/>648-byte CNN window"| RX
-    RX --> SEG
-    RX --> LD --> NPU
-    NPU -->|"scores + class"| TX
-```
+![System block diagram](docs/ec551_final_diagram.png)
 
 ### Key design decisions
 
@@ -259,6 +234,8 @@ Ec551--FPGA-Based-Real-Time-Vital-Signs-Monitor/
 │   └── docs/                     # build notes, UART protocol, verification record, Vivado reports
 ├── npu/                          # NPU on its own: RTL, testbench, prepare_model.py
 ├── cnn_training/                 # CNN training notebook and model handoff
+├── docs/
+│   └── ec551_final_diagram.png   # system block diagram used in this README
 ├── verification/                 # record the board's output and check it against the Python model
 └── history/                      # earlier development stages (see history/README.md)
     ├── 01_hardware_bringup/      # MAX30102 bring-up, first Verilog filter and UART
